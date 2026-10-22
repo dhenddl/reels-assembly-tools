@@ -712,7 +712,7 @@ TYPES_C.limits = (g, t, d, c) => {
 // ═════════════════════════════════════════════════════════════════════════════
 const kb = (d, base) => Math.min(1, d / base);            // 비트 배율: 짧을 때만 줄인다
 const solidCard = () => R.chip || P.panel;               // 속이 찬 카드: dark = panel · accent = bg 칩
-const onSolid = () => ({ ink: P.text, sub: P.dim, hi: P.accent });   // 속이 찬 카드 위 글자 (두 바탕 공통)
+const onSolid = () => ({ ink: P.text, sub: P.dim, hi: P.accentOnPanel || P.accent });   // 속이 찬 카드 위 글자 (두 바탕 공통) · 2026-10-14: 밝은 판에서 accent on panel 4.24:1 → accentOnPanel 토큰(볼트 #176f2f · 5.23:1). 어두운 판은 토큰 = accent 라 불변
 const hiFill = () => R.chip ? { fill: P.bg, fg: P.accent } : { fill: P.accent, fg: P.onAccent };   // 강조 면
 function wrapPx(g, str, fam, w, maxW, maxPx, maxLines) {   // 줄 수 한도 안에서 가장 큰 글자
   let px = maxPx, lines = wrapWords(g, str, px, fam, w, maxW);
@@ -720,7 +720,7 @@ function wrapPx(g, str, fam, w, maxW, maxPx, maxLines) {   // 줄 수 한도 안
   return { px, lines };
 }
 function roundBox(g, x, y, w, h, r, fill, stroke, lw) { g.beginPath(); g.roundRect(x, y, w, h, r); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw || 3 * S; g.stroke(); } }
-const BASE_DICT = { termCard: 4.4, flowDiagram: 4.5, quizOX: 5.2, chatUI: 6.6, spotlight: 4.5, innerThought: 3.8, speedLines: 1.8, beforeAfter: 3.4, progressBar: 3.6, faqFlip: 7.0 };
+const BASE_DICT = { termCard: 4.4, flowDiagram: 4.5, quizOX: 5.2, chatUI: 6.6, spotlight: 4.5, innerThought: 3.8, speedLines: 1.8, beforeAfter: 3.4, countUp: 2.6, progressBar: 3.6, faqFlip: 7.0 };
 
 // T17 용어 팝업 카드 — 카드 톡 → 뜻 타자 → 형광펜 → 머묾 (wow: 형광펜 끝에서 뜻이 한 번 커졌다 돌아옴)
 TYPES.termCard = (g, t, d, c) => {
@@ -826,6 +826,78 @@ TYPES.bars = (g, t, d, c) => {
     text(g, c.axis[0], x0, ya, apx, { align: 'l', w: 700, color: R.sub });
     text(g, c.axis[1], x0 + W0, ya, apx, { align: 'r', w: 700, color: R.sub });
   }
+};
+
+// 끝 카드 「받는 것 미리보기」 (2026-10-13 · 릴스 세션 · 사용자 「넣어 보자」 — 벤치마킹 29편: 반응 난 두 계정만 끝에 「받는 것」을 보였다)
+//   c.mode = 'dm'       — 자료 회차: 댓글 칸에 c.keyword 가 쳐지고 → DM 말풍선 c.dm 이 오고 → 파일 칸 c.file(c.fileSub?)
+//                         키워드 없는 판(c.keyword 없음 · 11/02 주~): c.follow 버튼이 눌리고 → 댓글 칸에 점 셋(모양 · 남의 댓글을 지어 쓰지 않는다) → 보내기
+//            'question' — 질문 회차: 우리 질문 말풍선 c.q → 빈 댓글 칸에 커서가 깜박인다(⛔ 답을 지어 넣지 않는다)
+//   ⛔ 자료가 없는 회차에 dm 모드 금지(DM 약속 = 이행할 자료가 있어야 한다 · reel-cta checkCta 와 같은 원칙). 글자는 대본·레시피에서만(게이트 그대로).
+TYPES.endCard = (g, t, d, c) => {
+  base(g, t);
+  const O = onSolid(), cw = Math.min(Z.w * 0.94, 860 * S), x0 = Z.cx - cw / 2, pad = 30 * S, r = 26 * S;
+  const bpx = 46 * S, kpx = 52 * S, lh = 1.34;
+  const pop = E.outExpo(seg(t, 0, 0.35));
+  g.save(); g.globalAlpha = clamp(pop * 1.3); g.translate(0, lerp(40 * S, 0, pop));
+  if (c.mode === 'dm') {
+    const m = wrapPx(g, c.dm, 'sans', 700, cw * 0.72 - pad * 2, bpx, 3), mh = m.lines.length * m.px * lh + pad * 1.4;
+    const open = !c.keyword, ph = c.follow ? 84 * S : 0, pgap = c.follow ? 26 * S : 0;
+    const fh = 108 * S, ih = 96 * S, gap = 34 * S, total = ph + pgap + ih + gap + mh + 18 * S + fh;
+    let y = topFor(total);
+    // ⓪ 팔로우 버튼(키워드 없는 판) — 테두리 → 눌림(채움)
+    if (c.follow) {
+      const fpx = 46 * S, pressed = t >= 0.42, pw = ink(g, c.follow, fpx, 'sans', 800).w + pad * 2 + 8 * S;
+      roundBox(g, x0, y, pw, ph, ph / 2, pressed ? P.accent : solidCard(), P.accent, 3 * S);
+      text(g, c.follow, x0 + pad + 4 * S, y + ph / 2, fpx, { w: 800, color: pressed ? P.onAccent : O.ink, on: pressed ? P.accent : solidCard() });
+      y += ph + pgap;
+    }
+    // ① 댓글 칸 — 키워드가 한 글자씩
+    roundBox(g, x0, y, cw, ih, ih / 2, solidCard(), R.mark, 2 * S);
+    const ks = open ? ['·', '·', '·'] : [...c.keyword], k0 = open && c.follow ? 0.6 : 0.45, nk = Math.round(ks.length * seg(t, k0, k0 + 0.08 * ks.length));
+    // 말풍선 아이콘(모양 · 「댓글 칸」이라는 표시 — 글자 없이)
+    { const bx = x0 + pad + 4 * S, by = y + ih / 2, br = 20 * S; g.strokeStyle = O.sub; g.lineWidth = 4 * S; g.beginPath(); g.arc(bx + br, by - 2 * S, br, 0, TAU); g.stroke(); g.beginPath(); g.moveTo(bx + br * 0.4, by + br * 0.75); g.lineTo(bx + br * 0.1, by + br * 1.25); g.lineTo(bx + br * 1.0, by + br * 0.95); g.stroke(); }
+    if (nk > 0 && !open) text(g, ks.slice(0, nk).join(''), x0 + pad + 64 * S, y + ih / 2, kpx, { w: 800, color: O.hi, on: solidCard() });
+    if (nk > 0 && open) { g.fillStyle = O.hi; for (let i = 0; i < nk; i++) { g.beginPath(); g.arc(x0 + pad + 76 * S + i * 30 * S, y + ih / 2, 8 * S, 0, TAU); g.fill(); } }   // 점 셋(모양) — 남의 댓글 글자를 지어 쓰지 않는다
+    const sent = seg(t, k0 + 0.1 + 0.08 * ks.length, k0 + 0.3 + 0.08 * ks.length);
+    { const sx = x0 + cw - ih / 2, sy = y + ih / 2, sr = ih * 0.32; g.fillStyle = sent > 0 ? P.accent : rgba(P.dim, 0.5); g.beginPath(); g.arc(sx, sy, sr, 0, TAU); g.fill();
+      g.fillStyle = sent > 0 ? P.onAccent : P.bg; g.beginPath(); g.moveTo(sx - sr * 0.42, sy - sr * 0.5); g.lineTo(sx + sr * 0.55, sy); g.lineTo(sx - sr * 0.42, sy + sr * 0.5); g.closePath(); g.fill(); }   // 보내기 화살표(모양)
+    y += ih + gap;
+    // ② DM 말풍선 · ③ 파일 칸 — 보낸 뒤 차례로
+    const t2 = k0 + 0.45 + 0.08 * ks.length, a2 = E.outExpo(seg(t, t2, t2 + 0.35)), a3 = E.outExpo(seg(t, t2 + 0.4, t2 + 0.75));
+    if (a2 > 0) {
+      g.save(); g.globalAlpha *= clamp(a2 * 1.2); g.translate(0, lerp(24 * S, 0, a2));
+      const av = 56 * S, bx0 = x0 + av + 18 * S;   // 보낸 사람 동그라미(모양) — DM 으로 온 말풍선이라는 표시
+      g.fillStyle = P.accent; g.beginPath(); g.arc(x0 + av / 2, y + av / 2 + 6 * S, av / 2, 0, TAU); g.fill();
+      const bw = Math.max(...m.lines.map((l) => ink(g, l, m.px, 'sans', 700).w)) + pad * 2;
+      roundBox(g, bx0, y, bw, mh, r, solidCard());
+      m.lines.forEach((l, j) => text(g, l, bx0 + pad, y + pad * 0.7 + m.px * lh * (j + 0.5), m.px, { w: 700, color: O.ink, on: solidCard() }));
+      g.restore();
+    }
+    y += mh + 18 * S;
+    if (a3 > 0 && c.file) {
+      g.save(); g.globalAlpha *= clamp(a3 * 1.2); g.translate(0, lerp(24 * S, 0, a3));
+      const fx = x0 + 74 * S;   // DM 말풍선과 같은 들여쓰기
+      roundBox(g, fx, y, cw * 0.78 - 74 * S, fh, r, solidCard(), P.accent, 3 * S);
+      roundBox(g, fx + 24 * S, y + 22 * S, 48 * S, fh - 44 * S, 8 * S, P.accent);   // 파일 아이콘(모양)
+      text(g, c.file, fx + 96 * S, y + (c.fileSub ? fh * 0.36 : fh / 2), 46 * S, { w: 800, color: O.ink, on: solidCard() });
+      if (c.fileSub) text(g, c.fileSub, fx + 96 * S, y + fh * 0.7, 46 * S, { w: 600, color: O.sub, on: solidCard() });
+      g.restore();
+    }
+  } else {
+    const m = wrapPx(g, c.q, 'sans', 800, cw - pad * 2, 54 * S, 3), qh = m.lines.length * m.px * lh + pad * 1.6, ih = 96 * S, gap = 40 * S;
+    let y = topFor(qh + gap + ih);
+    roundBox(g, x0, y, cw, qh, r, solidCard());
+    m.lines.forEach((l, j) => text(g, l, x0 + pad, y + pad * 0.8 + m.px * lh * (j + 0.5), m.px, { w: 800, color: O.ink, on: solidCard() }));
+    y += qh + gap;
+    const a2 = E.outExpo(seg(t, 0.5, 0.85));
+    if (a2 > 0) {
+      g.save(); g.globalAlpha *= clamp(a2 * 1.2);
+      roundBox(g, x0, y, cw, ih, ih / 2, solidCard(), R.mark, 2 * S);
+      if (Math.floor(t * 2.4) % 2 === 0) { g.fillStyle = P.accent; g.fillRect(x0 + pad + 10 * S, y + ih * 0.25, 5 * S, ih * 0.5); }   // 커서(모양) — 답은 안 쓴다
+      g.restore();
+    }
+  }
+  g.restore();
 };
 
 // T10 개념 도해 — 상자 톡 → 화살표가 선을 그림 → 다음 상자 (세로로 쌓음) · wow: 마지막 상자만 크게 튕기며 빛
@@ -1006,7 +1078,7 @@ TYPES.speedLines = (g, t, d, c) => {
 // T09 전·후 비교 — 한 자리에 겹친 두 화면을 선 하나로 가른다. 세로 화면이라 선은 **위아래로** 움직인다.
 //   전(before) 을 드러낸 뒤 후(after) 를 드러내고 **후에서 머문다**(원 명세는 가운데로 돌아와 끝 — 우리 장면은 컷으로 끝나서 결론 쪽에 멈춘다).
 //   wow: 후가 다 드러나 멈추는 순간 선의 빛이 한 번 번짐
-TYPES.beforeAfter = (g, t, d, c) => {
+const beforeAfterY = (g, t, d, c) => {
   base(g, t); const k = kb(d, BASE_DICT.beforeAfter), T = (x) => x * k, O = onSolid();
   const lpx = Math.min(56 * S, Z.w * 0.08);
   const vpx = Math.min(fit(String(c.before.value), 'sans', 900, Z.w * 0.6, Z.h * 0.2), fit(String(c.after.value), 'sans', 900, Z.w * 0.6, Z.h * 0.2));
@@ -1028,6 +1100,122 @@ TYPES.beforeAfter = (g, t, d, c) => {
   const glow = seg(t, T(2.3), T(2.5)) * (1 - seg(t, T(2.5), T(2.9)));
   g.shadowColor = rgba(P.accent, 1); g.shadowBlur = (14 + glow * 50) * S; g.fillStyle = R.chip ? P.bg : P.text; g.fillRect(x0 - 20 * S, ly - 3 * S, x1 - x0 + 40 * S, 6 * S); g.shadowBlur = 0;
 };
+
+// ═════════════════════════════════════════════════════════════════════════════
+// HyperFrames 흡수 (2026-10-14 · 릴스 세션 · 사용자 「추천대로 진행해 … 아이디어 참고해 구현시 코드를 그대로 따를 필요는 없지만 코드 자체 참고를 하는 건 괜찮아」)
+//   원본: heygen-com/hyperframes docs/catalog/components/count-up.mdx · before-after-wipe.mdx · comparison-split.mdx (Apache-2.0 · 2026-10-13 3de4763).
+//   가져온 것은 **박자와 모양 규칙**이다 — 코드(HTML/GSAP)는 한 줄도 안 옮겼다. 우리 캔버스 계약(text()·BOXES·구역·대비 게이트) 위에 다시 썼다.
+//     count-up:       도착 0.32s(아래서 떠오르며 불투명) → 이징 카운트(소수 없이 정수 · 천 단위 쉼표) → **착지 펄스 1.07 한 번** → 머묾. 접두·접미(단위)는 고정, **숫자는 고정폭 칸(tabular)** 이라 자리가 안 흔들린다.
+//     before-after:   전 판 위로 후 판이 **한 번 쓸고 지나가** 정해진 자리(rest_split)에 **손잡이(knob) 달린 분할선**이 멈춘다. wipe_at 0.25s · 이동 1.05s · 착지 1.30s.
+//   ⛔ 기존 beforeAfter(세로 분할선 · 10/19 reels-name-vs-spec 이 쓴다)는 **한 글자도 안 바꿨다**(beforeAfterY · md5 재현 ㉚). 새 판은 axis:"x" | count | rest | knob 옵션이 있을 때만 탄다.
+//   ⛔ 화면 숫자는 레시피 실측만(FIELDS.countUp · 출처 게이트). 세는 중간값은 lib.mjs finalChecks 가 「카운터 중간값」으로 허용한다.
+// ═════════════════════════════════════════════════════════════════════════════
+const fmtNum = (v, dec = 0) => { const n = Number(v); if (!Number.isFinite(n)) return String(v); return n.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }); };
+// 고정폭 숫자 칸: 모든 숫자를 「가장 넓은 숫자」 폭의 칸에 가운데로 그린다(쉼표·점은 제 폭). 오른쪽 끝 xR 에 맞춘다. BOXES 에는 문자열 하나로 기록한다(text() 와 같은 상자 규칙).
+function cells(g, str, xR, y, px, o = {}) {
+  const fam = o.fam || 'sans', w = o.w || 900; setFont(g, px, fam, w);
+  const dw = Math.max(...'0123456789'.split('').map((ch) => g.measureText(ch).width));
+  const widths = [...str].map((ch) => /\d/.test(ch) ? dw : g.measureText(ch).width);
+  const total = widths.reduce((a, b) => a + b, 0), k = ink(g, str, px, fam, w), by = y + (k.a - k.d) / 2;
+  let x = xR - total;
+  const x0 = x;
+  if (o.chip) { const p = px * 0.12; g.fillStyle = o.chip; g.beginPath(); g.roundRect(x0 - p, by - k.a - p, total + 2 * p, k.h + 2 * p, p); g.fill(); }
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = o.color || R.ink;
+  [...str].forEach((ch, i) => { const cw = g.measureText(ch).width; g.fillText(ch, x + (widths[i] - cw) / 2, by); x += widths[i]; });
+  if (g.globalAlpha < 0.02) return { w: total, h: k.h };
+  const T = g.getTransform();
+  const pts = [[x0, by - k.a], [x0 + total, by - k.a], [x0, by + k.d], [x0 + total, by + k.d]].map(([px2, py2]) => [T.a * px2 + T.c * py2 + T.e, T.b * px2 + T.d * py2 + T.f]);
+  let b = { str, x0: Math.min(...pts.map((p) => p[0])), x1: Math.max(...pts.map((p) => p[0])), y0: Math.min(...pts.map((p) => p[1])), y1: Math.max(...pts.map((p) => p[1])) };
+  const full = (b.x1 - b.x0) * (b.y1 - b.y0), ux0 = b.x0, ux1 = b.x1;
+  if (CLIP) { b = { str, x0: Math.max(b.x0, CLIP.x0), x1: Math.min(b.x1, CLIP.x1), y0: Math.max(b.y0, CLIP.y0), y1: Math.min(b.y1, CLIP.y1) }; if (b.x1 <= b.x0 || b.y1 <= b.y0) return { w: total, h: k.h }; }
+  b.ux0 = ux0; b.ux1 = ux1; b.jitter = false; b.shown = full > 0 ? ((b.x1 - b.x0) * (b.y1 - b.y0)) / full : 1; b.alpha = g.globalAlpha;
+  b.fg = o.nominal || o.color || R.ink; b.on = o.chip || o.on || R.ground; b.px = px * Math.abs(T.a); b.decor = !!o.decor;
+  BOXES.push(b); return { w: total, h: k.h };
+}
+
+// 카운트업 — c: { label, from, to, unit?, prefix?, caption?, notes?, tone?: 'good'|'bad', countSec?: [시작, 끝](절대 초), decimals? }
+TYPES.countUp = (g, t, d, c) => {
+  base(g, t, c.tone === 'bad' ? P.danger : P.accent); const k = kb(d, BASE_DICT.countUp), T = (x) => x * k;
+  const dec = c.decimals || 0, from = Number(c.from), to = Number(c.to), K = !!R.chip;
+  const cS = c.countSec || [T(0.32), T(0.32) + T(1.45)];
+  const prog = E.outCubic(seg(t, cS[0], cS[1])), val = from + (to - from) * prog;
+  const str = fmtNum(val, dec), sFrom = fmtNum(from, dec), sTo = fmtNum(to, dec);
+  const pre = c.prefix || '', unit = c.unit || '';
+  const lpx = Math.min(72 * S, Z.w * 0.12 * FS), cp = c.caption ? Math.min(fit(c.caption, 'mono', 700, Z.w * 0.97), 40 * S) : 0, capH = c.caption ? cp * 1.2 + 60 * S : 0;
+  const np = Math.min(46 * S, Z.w * 0.068 * FS), notesH = c.notes ? 56 * S + c.notes.length * np * 1.5 : 0;
+  const wide = [sFrom, sTo].sort((p, q) => q.length - p.length)[0];
+  // 2026-10-14 볼트 눈 검수 「숫자가 칸 폭의 1/4」: 높이 상한 0.28→0.9 · 300→900px. 단위는 실제 그리는 비율(0.42)로 재서 폭에 넣는다 — 전엔 단위를 숫자 크기로 재서 「9개」가 숫자 하나짜리인데 작았다.
+  const maxW = Z.w * (K ? 0.84 : 0.9);
+  let vpx = Math.min(fit(pre + wide, 'sans', 900, maxW, Z.h * 0.9), 900 * S * FS);
+  if (unit) { const nw = ink(g, pre + wide, vpx, 'sans', 900).w, uw = ink(g, unit, vpx * 0.42, 'sans', 800).w + vpx * 0.1; if (nw + uw > maxW) vpx *= maxW / (nw + uw); }
+  setFont(g, vpx, 'sans', 900); const dw = Math.max(...'0123456789'.split('').map((ch) => g.measureText(ch).width));
+  const numW = [...wide].reduce((a, ch) => a + (/\d/.test(ch) ? dw : g.measureText(ch).width), 0);
+  const upx = vpx * 0.42, preW = pre ? ink(g, pre, vpx, 'sans', 900).w + vpx * 0.08 : 0, unitW = unit ? ink(g, unit, upx, 'sans', 800).w + vpx * 0.1 : 0;
+  const vk = ink(g, wide, vpx, 'sans', 900), vh = vk.h;
+  const above = lpx * (K ? 1.9 : 1.8), total = capH + above + vh + notesH, y0 = topFor(total);
+  const cy = y0 + capH + above + vh / 2;
+  // 도착(0.32s): 아래서 떠오르며 불투명 · 살짝 작게 → 1
+  const arr = E.outCubic(seg(t, 0, T(0.32)));
+  // 착지 펄스(1.07 한 번): 세기가 끝나는 순간
+  const pulse = 1 + 0.07 * (E.outCubic(seg(t, cS[1], cS[1] + T(0.14))) - E.outCubic(seg(t, cS[1] + T(0.14), cS[1] + T(0.34))));
+  const ring1 = seg(t, cS[1], cS[1] + T(0.5)); ring(g, CENTER ? W / 2 : Z.cx, cy, vh * 0.5 + E.outExpo(ring1) * Z.w * 0.5, R.hi, (1 - ring1) * 0.55 * (t >= cS[1] ? 1 : 0), 6 * S);
+  if (c.caption) text(g, c.caption, Z.cx, y0 + cp * 0.6, cp, { align: 'c', fam: 'mono', w: 700, color: R.sub });
+  g.save(); g.globalAlpha = arr; g.translate(Z.cx, cy + (1 - arr) * 40 * S); g.scale(lerp(0.96, 1, arr) * pulse, lerp(0.96, 1, arr) * pulse); g.translate(-Z.cx, -cy);
+  text(g, c.label, Z.cx, cy - vh / 2 - lpx * (K ? 1.1 : 1.0), lpx, { align: 'c', w: 800, color: R.sub });
+  const bw = preW + numW + unitW, bx = Z.cx - bw / 2;
+  const col = c.tone === 'bad' ? bad({ w: 900 }) : { color: R.hi };
+  if (pre) text(g, pre, bx, cy, vpx, { w: 900, color: col.color, chip: col.chip });
+  cells(g, str, bx + preW + numW, cy, vpx, { w: 900, color: col.color, chip: col.chip });
+  if (unit) text(g, unit, bx + preW + numW + vpx * 0.1, cy + vh * 0.3, upx, { w: 800, color: R.sub });
+  g.restore();
+  if (c.notes) c.notes.forEach((n, i) => text(g, n, Z.cx, cy + vh / 2 + 56 * S + np * 0.75 + i * np * 1.5, np, { align: 'c', w: 800, color: R.sub }));
+};
+
+// 전·후 와이프(가로 분할선 · HyperFrames 판) — c: { before:{label,value}, after:{label,value}, axis:'x', count?: true, rest?: 0..1(기본 0.5), knob?: true(기본 true), wipeAt?: 초 }
+//   전 = 왼쪽 반, 후 = 오른쪽 반(읽는 순서). 후 판(속이 찬 카드)이 오른쪽 끝에서 들어와 분할선이 rest 자리에 멈춘다. count 면 후 숫자가 전→후로 센다.
+const beforeAfterX = (g, t, d, c) => {
+  base(g, t); const k = kb(d, BASE_DICT.beforeAfter), T = (x) => x * k, O = onSolid();
+  const rest = c.rest ?? 0.5, knob = c.knob !== false, wipeAt = c.wipeAt != null ? c.wipeAt : T(0.25), land = wipeAt + T(1.05);
+  const x0 = Z.cx - Z.w * 0.49, x1 = Z.cx + Z.w * 0.49, hw = (x1 - x0) / 2;   // 2026-10-14 볼트 눈 검수: 카드를 구역 폭 98% 로(구역 밖은 zone 게이트가 막는다)
+  // 2026-10-14 14:5x: 라벨을 반칸 폭에 맞춰 줄인다 — 「AI 영상 넣은 11편 · 도달 중앙」 같은 긴 라벨이 반칸을 넘어 zone 게이트에 257건 걸렸다(㉛ 견본)
+  const lpx = Math.min(52 * S, Z.w * 0.075 * FS, fit(c.before.label, 'sans', 800, hw * 0.92), fit(c.after.label, 'sans', 800, hw * 0.92));
+  const canCount = !!c.count && Number.isFinite(Number(c.before.value)) && Number.isFinite(Number(c.after.value));
+  // 2026-10-19: 셈 판은 전 값도 셈 숫자와 같은 형식(116,281)으로 — 원값(116281)을 그대로 그려 「선언 글자」와 어긋났다(㉘ 첫 렌더 읽을 시간 0s). 셈 아닌 판은 그대로
+  const sB = canCount ? fmtNum(c.before.value, c.decimals || 0) : String(c.before.value), sA = canCount ? fmtNum(c.after.value, c.decimals || 0) : String(c.after.value);
+  const vpx = Math.min(fit(sB, 'sans', 900, hw * 0.88, Z.h * 0.36), fit(sA, 'sans', 900, hw * 0.88, Z.h * 0.36));   // 2026-10-14 볼트 눈 검수: 값 높이 0.16→0.36 · 반칸 폭 0.8→0.88
+  const vk = ink(g, '0', vpx, 'sans', 900), blk = lpx * 1.3 + 30 * S + vk.h, y0 = topFor(blk);
+  const top = y0 - 90 * S, bot = y0 + blk + 90 * S;
+  const u = E.inOutCubic(seg(t, wipeAt, land)), lx = lerp(x1, lerp(x0, x1, rest), u);   // 분할선 x: 오른쪽 끝 → rest
+  const arr = E.outCubic(seg(t, 0, T(0.32)));
+  // 전 판(바탕 그대로) — 왼쪽 반 가운데
+  g.save(); g.globalAlpha = arr; g.translate(0, (1 - arr) * 30 * S);
+  text(g, c.before.label, x0 + hw / 2, y0 + lpx * 0.65, lpx, { align: 'c', w: 800, color: R.sub });
+  text(g, sB, x0 + hw / 2, y0 + lpx * 1.3 + 30 * S + vk.h / 2, vpx, bad({ align: 'c', w: 900 }));
+  g.restore();
+  // 후 판(속이 찬 카드) — 분할선 오른쪽만 보인다
+  if (x1 - lx > 1) {
+    const fill = solidCard(); g.save(); clipRect(g, lx, top, x1, bot);
+    roundBox(g, lx - 40 * S, top, x1 - lx + 40 * S, bot - top, 24 * S, fill);
+    const prog = canCount ? E.outCubic(seg(t, wipeAt, land)) : 1, val = canCount ? Number(c.before.value) + (Number(c.after.value) - Number(c.before.value)) * prog : null;
+    const pulse = 1 + 0.07 * (E.outCubic(seg(t, land, land + T(0.14))) - E.outCubic(seg(t, land + T(0.14), land + T(0.34))));
+    const cx = x0 + hw * 1.5, vy = y0 + lpx * 1.3 + 30 * S + vk.h / 2;
+    text(g, c.after.label, cx, y0 + lpx * 0.65, lpx, { align: 'c', w: 800, color: O.sub, on: fill });
+    g.translate(cx, vy); g.scale(pulse, pulse); g.translate(-cx, -vy);
+    if (canCount) { setFont(g, vpx, 'sans', 900); const dw = Math.max(...'0123456789'.split('').map((ch) => g.measureText(ch).width)); const nw = [...sA].reduce((a, ch) => a + (/\d/.test(ch) ? dw : g.measureText(ch).width), 0); cells(g, fmtNum(val, c.decimals || 0), cx + nw / 2, vy, vpx, { w: 900, color: O.hi, on: fill }); }
+    else text(g, sA, cx, vy, vpx, { align: 'c', w: 900, color: O.hi, on: fill });
+    g.restore(); CLIP = null;
+  }
+  // 분할선 + 손잡이 — 와이프 시작부터 보인다. 착지에 한 번 빛난다
+  const vis = E.outCubic(seg(t, wipeAt - T(0.1), wipeAt + T(0.1)));
+  if (vis > 0) {
+    const glow = seg(t, land, land + T(0.2)) * (1 - seg(t, land + T(0.2), land + T(0.6)));
+    g.save(); g.globalAlpha = vis; g.shadowColor = rgba(P.accent, 1); g.shadowBlur = (14 + glow * 50) * S;
+    g.fillStyle = R.chip ? P.bg : P.text; g.fillRect(lx - 3 * S, top - 20 * S, 6 * S, bot - top + 40 * S);
+    if (knob) { g.beginPath(); g.arc(lx, (top + bot) / 2, 26 * S, 0, TAU); g.fill(); g.shadowBlur = 0; g.fillStyle = R.chip ? P.accent : P.bg; g.beginPath(); g.arc(lx, (top + bot) / 2, 10 * S, 0, TAU); g.fill(); }
+    g.restore();
+  }
+};
+TYPES.beforeAfter = (g, t, d, c) => (c.axis === 'x' || c.count || c.rest != null || c.knob != null) ? beforeAfterX(g, t, d, c) : beforeAfterY(g, t, d, c);
 
 // B17 챕터 진행 바 — 위쪽 얇은 막대에 단원 점 · 줄이 차오르며 점이 켜지고 지금 단원 이름이 커짐 + 가운데 큰 글자로 지금 단원 · wow: 마지막 점에서 막대가 한 번 반짝
 TYPES.progressBar = (g, t, d, c) => {

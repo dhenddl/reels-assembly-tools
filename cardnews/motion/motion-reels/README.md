@@ -44,6 +44,9 @@ node check-cta.mjs --check <결과.mp4>                                         
 | `cta.from/to` · `cta.mode` · `cta.band.y0/y1` | 기본 `band`: 알약 띠만 떼어 palette `bg` 단색 위에 얹는다(터미널 글자 안 샘). `frames` = 원본 통째 |
 | `groundRule` | 바탕 교대 규칙(아래) |
 | `minRead` | 글자마다 완전히 보여야 하는 최소 시간(초). 기본 0.6 |
+| `theme` | 색 묶음. `{ "from": "themes/light-A.json" }`(파일의 `meta.palette`) 또는 `{ "palette": {…} }`. 바탕 역할(dark/accent)·훅 카드·CTA 띠 바탕이 전부 이 색에서 나오고 WCAG 게이트도 이 색으로 잰다. 비우면 기본(어두운). 브랜드 스팅은 `make-brand-sting.mjs --palette-from <같은 파일>` 로 따로 만든다. 2026-10-13 신설(시각 개편 시험 · 10/14 첫 견본 = light-A) |
+| `hook.motion: "static"` · `hook.big` · `hook.emph` | `"static"` = 훅 카드를 같은 색 묶음으로 다시 그린 **정지** 카드(기반 영상 trim 대신). 캐릭터 표지(`actor`)는 제목·보조·캐릭터 자리가 고정이라 **제목이 두 줄을 넘으면 글자를 2px 씩 줄여 두 줄에 맞춘다**(하한 64px · 2026-10-19 ㉘ — 세 줄이면 보조 문구와 겹쳤다). `big` = 큰 숫자 한 덩어리 · `emph` = 제목 안 강조 — 둘 다 **레시피 hookText 안 글자만**(아니면 멈춘다). `big` 이 있으면 제목 88px(두 줄 안에 들게). 2026-10-13 신설 ⚠️ 캐릭터 표지는 `../actor.js`(글자 캐릭터 그림)를 읽는데 **공개 자료 4호에는 그 파일이 없다** — 받은 판에서는 `actor` 를 빼고 쓴다(넣으면 파일 없음 오류로 멈춘다). |
+| `captions` | `true` 면 말 자막을 얹는다(아래 「말 자막」). V-F(`voice` 블록)에서만. 기본 끔 · 2026-10-13 신설 · 10/26 주부터 기본값 |
 | `scenes[]` | `type` · `dur` · `lines`(출처 줄 번호 또는 레시피 필드) · 타입별 글자 필드 |
 
 ## 게이트 (하나라도 걸리면 렌더가 멈춘다)
@@ -77,6 +80,7 @@ node check-cta.mjs --check <결과.mp4>                                         
 | `command` | `cmd` · `result` | 명령 한 줄 타이핑 → 결과 숫자. 프롬프트는 모양(꺾쇠)이다 |
 | `timeline` | `from{label,date}` · `to{label,date}` | 두 날짜와 잇는 선 하나. `marks` 기본 끔 |
 | `numberPunch` | `a{label,value}` · `b{label,value}` | 값이 굴러 바뀜(a → b). `switchAt` · `switchLen` |
+| `countUp` | `label` · `from` · `to` · `unit?` · `prefix?` · `caption?` · `notes?` | 숫자 하나가 from→to 로 센다(HyperFrames count-up 박자 · 2026-10-14): 도착 0.32s → 이징 카운트(기본 1.45s · `countSec:[시작,끝]` 절대 초) → 착지 펄스 1.07 → 머묾. 숫자는 고정폭 칸이라 자리가 안 흔들린다. `tone:"bad"` 면 빨강 |
 | `contrastCounter` | `title`? · `rows[{label,value,tone}]` · `foot` | 두 줄이 같이 세다가 한 줄만 오름 |
 | `kinetic` | `words[]` | 낱말이 한 줄씩 올라옴. `mute`(평평한 파형) · `wave:"pulse"`(심장 박동) · `fitW` |
 | `strike` | `words[]` · `strike` | `strike` 번째 낱말에 줄을 그음 |
@@ -85,6 +89,9 @@ node check-cta.mjs --check <결과.mp4>                                         
 | `setSplit` | `caption` · `sub` · `eq` | 두 묶음이 겹침. 점(`n`·`apart`) 기본 끔 |
 | `verdict` | `a` · `b` · `hi` | 반전 결론. `hi` 가 칩으로 박힘 |
 | `limits` | `head` · `items[]` | 한계 카드(낱말 단위 줄바꿈) |
+| `clipFrame` | `labels[]`(1~2개) | 영상 칸. `src`(원본 mp4 · 읽기만) · `from`/`to`(초) · `crop`{x,y,w,h}(원본 px) · `box`{x,y,w,h}(짝수 정수 · 프레임 px). 짧으면 끝 프레임 정지. 칸 안 그림은 글자 게이트 밖(그 파일이 실측 원본 · 출처 = `src`) · 라벨만 게이트를 지난다. `keepAudio`(V-F만) · `audioGain` = 원본 소리를 장면 시작에 깐다(말 덕킹 대상) |
+| `bars` | `title`? · `marks[{at,label,value?,group?}]` · `axis`?[왼끝,오른끝] | 막대 행렬. **높이는 JSON 에 안 적는다** — `valuesFrom`(데이터 파일 `bars[]`) · `valueKey`(기본 `views`)에서 채우고 `values` 를 직접 적으면 멈춘다. `value` 글자는 데이터와 같아야 한다. `popSec`(큐 배열 · `group` 번째) |
+| `endCard` | `dm`: `keyword` · `dm` · `file`? · `fileSub`? / `question`: `q` | 끝 카드 「받는 것 미리보기」. `dm` = 댓글 칸에 키워드 → 보내기 → DM 말풍선 → 파일 칸 · **레시피 `ctaType` 이 「자료」이고 `keyword` = `ctaKeyword` 일 때만**. `question` = 질문 말풍선 + 빈 댓글 칸(커서) · `ctaType` 「질문」일 때만. ⛔ 답·반응을 지어 그리지 않는다. 2026-10-13 신설 ⚠️ `question` 판 + 말 자막이면 그 장면에 `"fill": false` — 채움 구도가 질문 글자만 재서 빈 댓글 칸(모양)이 자막 띠(1130–1266)에 깔린다(2026-10-19 ㉘ 첫 렌더) |
 
 대본 줄을 쪼개 쓰면 조각마다 `lines` 의 줄에서 찾아진다. 출처 목록은 렌더 로그 첫 부분에 찍힌다.
 
@@ -137,6 +144,8 @@ node check-cta.mjs --check <결과.mp4>                                         
 | `innerThought` | B02 속마음 자막 | `text` | 3.8s | ✅ |
 | `speedLines` | B04 집중선 | `text` · `sub`? | 1.8s | ✅ (1초) |
 | `beforeAfter` | T09 전·후 스플릿 | `before{label,value}` · `after{label,value}` (선이 위아래로) | 3.4s | ✅ |
+| `beforeAfter` + `axis:"x"` | HyperFrames before-after-wipe(2026-10-14) | 같은 필드 + `count`(후 숫자가 전→후로 셈) · `rest`(분할선이 멈추는 자리 0~1 · 기본 0.5) · `knob`(손잡이 · 기본 켬) · `wipeAt`(초 · 기본 0.25) | 3.4s | ✅ (세로 판은 한 글자도 안 바뀜 · md5 8/8) 
+|  |  | ⚠️ `count` 판(2026-10-19 ㉘): 장면 JSON 값은 콤마 없이(`116281`) — 숫자로 읽혀야 센다. 화면은 전·후 값 모두 `116,281` 꼴로 그리고, 선언 글자도 같은 꼴이라 **대본 줄에는 콤마 판**을 적는다 |  |  |
 | `progressBar` | B17 챕터 진행 바 | `chapters[]` | 단원 × 1.2s | ✅ |
 | `faqFlip` | N08 FAQ 카드 | `cards[{q,a}]` | 카드 × 3.5s | ✅ (카드 2장 0.67s — 경계) |
 
@@ -150,7 +159,7 @@ node check-cta.mjs --check <결과.mp4>                                         
 
 - `hold`: 장면이 설계 길이보다 길어지면 **등장·전환 박자는 설계 길이 그대로**, 남는 시간은 끝에서 머문다. 짧아지면 예전처럼 비율.
   - 근거: 모션그래픽 주문 사전 `compose.js` — *"길게 늘릴 때 «머무는 줄»만 늘리고 등장 속도는 그대로, 줄일 때는 전체를 비율대로."*
-  - 설계 길이(`BASE_SCALE`, `cuts.html`) = V-E 고정 길이판 값: `numberPunch` 1.5 · `contrastCounter` 1.8 · `glitchEquation` 1.6 · `setSplit` 1.2. 나머지 타입은 원래 절대 초라 해당 없음. 장면별로 `designDur` 로 덮는다.
+  - 설계 길이(`BASE_SCALE`, `cuts.html`) = V-E 고정 길이판 값: `numberPunch` 1.5 · `contrastCounter` 1.8 · `glitchEquation` 1.6 · `setSplit` 1.2. 사전 타입은 `BASE_DICT`(`countUp` 2.6 · `beforeAfter` 3.4 …). 나머지 타입은 원래 절대 초라 해당 없음. 장면별로 `designDur` 로 덮는다.
   - 말 큐로 준 초(`switchSec` 등)는 절대 초라 영향이 없다.
 - `scale`: 예전 방식(박자가 장면 길이에 비례). `layout: left`(V-D·V-E)의 기본값.
 - 우선순위: 장면 `timing` → 장면 JSON `timing` → layout 기본값.
@@ -226,11 +235,21 @@ node render-full.mjs --scenes <슬러그>.voice.json
 - **음량**: 효과음과 말을 섞은 뒤 `loudnorm` 2패스(linear)로 −14 LUFS · 트루피크 −1.5 dBTP 에 맞추고, 최종본을 `ebur128` 로 다시 잰다.
 - ⛔ **합성 음성 판은 `voice.aiVoice: true` 가 필수다**(AI 라벨 대상). mp4 `comment` 메타와 `bounds.json` 에도 남는다.
 
+## 말 자막 `captions` (2026-10-13 신설 · 사용자 「넣어 보자」)
+
+- 📌 왜: 벤치마크 3계정 29편이 전부 말 자막을 가졌고 우리 6편은 0이었다(`wiki/ideas/인스타 벤치마킹 — 릴스 짜임새 (2026-10-13)` · 10/26 주부터 기본값).
+- 글자 = **말 어절 경계(words.json)의 text 그대로** — 말 대본과 글자까지 같은지 `voice.mjs` 가 이미 본다. 본 말 + CTA 말 둘 다.
+- 묶음: **절(쉼표·마침표) 경계에서만** 끊는다. 절이 두 줄(13자 × 2)을 넘으면 그 절 안에서 어절 수를 고르게 나눈다. 0.5s 보다 짧은 묶음은 다음과 합친다. 보이는 구간 = 다음 묶음 시작까지(쉼이 길면 말 끝 + 0.6s) · 겹치면 앞 묶음을 자른다.
+- 자리: 띠 x 76–760 · y 1130–1266(1080 기준 · 왼쪽 정렬 · 아래 맞춤). 아래 650px(캡션·프로필)과 오른쪽 버튼 열을 피한다. **켜면 장면 글자 구역 아래 끝이 1270 → 1110 으로 올라간다** — 구역 게이트도 그 구역으로 본다. `clipFrame` 칸이 띠와 겹치면 경고만.
+- 그림: 묶음마다 투명 PNG(46px · 800 · 2줄까지 · bg 86% 칩) → ffmpeg overlay(enable=between). 2줄을 넘거나 띠 밖이면 멈춘다. 결과는 `bounds.json` 의 `captions` 에 남는다.
+- 🔬 2026-10-13 시험(10/19 사본 + endCard): 15묶음(본 10 · CTA 5) · 최소 표시 0.63s · 구역 게이트 전 프레임 통과. 자막 없는 판은 그대로(reels-one-command 재렌더 md5 `9d2282a8` 일치 · 5회째).
+
 ## 파일
 
 - `render-full.mjs`: 전체 모션
 - `hook-motion.mjs`: 0초부터 움직이는 훅(`hook.motion`). 정지 카드 CSS 를 값 그대로 옮겨 왔다(make-termcast.mjs 는 1호·4호 공개 자료라 안 고쳤다) — 그쪽 훅 CSS 를 바꾸면 여기도 같이. `--parity <기반.mp4>` 로 다 멈춘 프레임을 정지 훅과 PSNR 대조(🔬 10-13 reels-one-command: 54.9 dB · 음성 대조 비훅 프레임 17.7 dB)
 - `render-cuts.mjs`: 원본 위에 컷을 덮거나(replace) 끼운다(insert)
+- `caption-track.mjs`: 말 자막 층(`chunkWords` · `renderCaptionPngs` · `overlayFilters`)
 - `lib.mjs`: 게이트 한 벌(두 렌더러가 같이 쓴다)
 - `cuts.html`: 장면 라이브러리. 계약은 `window.frame(t)` 하나
 - `voice.mjs` · `sfx-cuts.mjs` · `tts-words.py`: 말 타이밍 · 효과음 · 음성+어절 경계

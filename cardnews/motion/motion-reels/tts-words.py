@@ -11,11 +11,20 @@ from edge_tts import communicate as _comm, constants as _const
 #   Edge 155 가 쓰는 api.msedgeservices.com 으로 바꾼다 — 같은 공개 토큰을 Ocp-Apim-Subscription-Key 로 준다.
 #   ▶ 외부 코드를 설치하지 않고 **그 한 줄만** 여기서 갈아 끼운다(diff 17줄 검토: 새 의존성·설치 훅·다른 외부 주소 없음).
 #   PR 의 두 번째 수정(Date 헤더 locale)은 이 PC 가 C locale 이라 안 걸린다 — 안 옮겼다.
-#   ⚠️ 정식판이 고쳐지면(WSS_URL 이 더는 옛 주소가 아니면) 아래 조건이 거짓이라 아무것도 안 한다.
+#   ~~⚠️ 정식판이 고쳐지면(WSS_URL 이 더는 옛 주소가 아니면) 아래 조건이 거짓이라 아무것도 안 한다.~~
+#   ✏️ 2026-10-14 (릴스 세션): 정식판이 고쳤는데 그 조건이 안 꺼졌다. 7.3.0(10-13 15:34Z · #490 닫힘 · PR #492 Sec-MS-GEC v2 토큰)은
+#   주소를 그대로 두고 토큰 방식을 바꿨다 — PR #491(주소 교체)은 병합 안 되고 닫혔다. 🔬 스크래치 venv 7.3.1: 정식 경로 OK · 이 우회 위에서도 OK(13,680B 동일).
+#   🔬 이 PC 7.2.8 은 10-14 에도 403. ▶ 꺼지는 조건을 「주소」가 아니라 「버전 < 7.3.0」으로 잡는다. 7.3.0 부터는 아무것도 안 한다.
 _NEW_WSS = ("wss://api.msedgeservices.com/tts/cognitiveservices/websocket/v1"
             f"?Ocp-Apim-Subscription-Key={_const.TRUSTED_CLIENT_TOKEN}")
-if str(getattr(_comm, 'WSS_URL', '')).startswith('wss://speech.platform.bing.com'):
+def _ver():
+    try: return tuple(int(x) for x in str(getattr(edge_tts, '__version__', '0')).split('.')[:3])
+    except ValueError: return (0,)
+if _ver() < (7, 3, 0) and str(getattr(_comm, 'WSS_URL', '')).startswith('wss://speech.platform.bing.com'):
     _comm.WSS_URL = _NEW_WSS
+    print(f'edge-tts {edge_tts.__version__}: 403 workaround ON (new wss) - upgrade to >=7.3.0 to retire', file=sys.stderr)
+else:
+    print(f'edge-tts {edge_tts.__version__}: workaround OFF (official path)', file=sys.stderr)
 
 async def once(text, mp3, voice, rate):
     com = edge_tts.Communicate(text, voice, rate=rate, boundary='WordBoundary')

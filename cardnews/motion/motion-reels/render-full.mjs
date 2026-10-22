@@ -16,6 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { loadVoice, ensureVoice, applyTiming, mapping, buildAudio, measureLoudness, cueSec } from './voice.mjs';
 import { HERE, ffmpegPath, norm, loadSources, provenanceOf, checkShapes, makeZone, makeChecker, openPage, renderClip, renderStill, finalChecks, printTypo } from './lib.mjs';
 import { renderHookMotion, loadRecipe, firstFrameInkPct, SETTLE as HOOK_SETTLE } from './hook-motion.mjs';
+import { chunkWords, renderCaptionPngs, overlayFilters, SCENE_Y1 as CAPTION_SCENE_Y1, BAND as CAPTION_BAND } from './caption-track.mjs';
 
 const argv = process.argv.slice(2);
 const arg = (n, d = null) => { const i = argv.indexOf(`--${n}`); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : d; };
@@ -82,6 +83,17 @@ const provenance = provenanceOf(items, sourceOf);
 console.log('화면 글자 출처');
 for (const p of provenance) console.log(`  ${p.label} ${p.type.padEnd(16)} 「${p.str}」  ← ${p.src}`);
 checkShapes(items, srcs);
+// 끝 카드(endCard · 2026-10-13): dm 모드 = 자료 회차만(이행할 자료가 있어야 DM 을 약속한다) · question 모드 = 질문 회차만
+for (const it of items) {
+  const c = it.c; if (c.type !== 'endCard') continue;
+  const ct = srcs.recipe.ctaType;
+  if (c.mode === 'dm' && ct !== '자료') { console.error(`⛔ ${it.label} endCard dm 모드인데 레시피 ctaType 이 「자료」가 아니다(${ct}) — 줄 자료가 없으면 DM 을 보이지 않는다`); process.exit(1); }
+  if (c.mode === 'question' && ct !== '질문') { console.error(`⛔ ${it.label} endCard question 모드인데 레시피 ctaType 이 「질문」이 아니다(${ct})`); process.exit(1); }
+  // 키워드 없는 판(2026-10-13 · 11/02 주부터): 카드에 keyword 가 없으면 레시피가 ctaOpen: true 여야 한다(아무 댓글 + 팔로우 요청)
+  if (c.mode === 'dm' && !c.keyword && srcs.recipe.ctaOpen !== true) { console.error(`⛔ ${it.label} endCard 에 keyword 가 없는데 레시피가 ctaOpen: true 가 아니다`); process.exit(1); }
+  if (c.mode === 'dm' && c.keyword && srcs.recipe.ctaOpen === true) { console.error(`⛔ ${it.label} 레시피는 키워드 없는 판(ctaOpen)인데 endCard 에 keyword 「${c.keyword}」가 있다`); process.exit(1); }
+  if (c.mode === 'dm' && c.keyword && c.keyword !== srcs.recipe.ctaKeyword) { console.error(`⛔ ${it.label} endCard 키워드 「${c.keyword}」 ≠ 레시피 ctaKeyword 「${srcs.recipe.ctaKeyword}」`); process.exit(1); }
+}
 
 // ── 3) 장면 렌더 ─────────────────────────────────────────────────────────────
 // 영상 칸(clipFrame · 2026-10-13): src 의 from–to 초를 FPS 로 맞춰 box 크기로 늘리고, 짧으면 마지막 프레임을 장면 끝까지 붙잡는다.
@@ -102,6 +114,13 @@ function overlayVideo(c, sceneMp4, n) {
   return outp;
 }
 const zone = makeZone(W, H);
+// 말 자막(spec.captions · 2026-10-13): 자막 띠를 비우려고 장면 글자 구역 아래 끝을 올린다 — 검사도 같은 구역으로 본다
+if (spec.captions) {
+  if (!spec.voice) { console.error('⛔ captions 는 voice 블록이 있는 판(V-F)에서만 — 말 어절 경계가 자막 글자다'); process.exit(1); }
+  zone.y1 = Math.min(zone.y1, Math.round(CAPTION_SCENE_Y1 * W / 1080));
+  for (const [i, c] of spec.scenes.entries()) if (c.type === 'clipFrame' && c.box && c.box.y + c.box.h > CAPTION_BAND.y0) console.warn(`⚠️ 장면${String(i + 1).padStart(2, '0')} clipFrame 칸 바닥 ${c.box.y + c.box.h} 이 자막 띠(${CAPTION_BAND.y0}~) 와 겹친다 — 자막이 영상 위에 얹힌다(막지 않는다)`);
+  console.log(`말 자막: 켬 — 장면 글자 구역 아래 끝 ${zone.y1} · 자막 띠 y ${CAPTION_BAND.y0}–${CAPTION_BAND.y1} · x ${CAPTION_BAND.x0}–${CAPTION_BAND.x1}(1080 기준)`);
+}
 console.log(`\n${W}×${H} · ${FPS}fps · 글자 구역 x ${zone.x0}–${zone.x1} · y ${zone.y0}–${zone.y1} (${zone.근거}) · 바탕 ${gr.rule}(${gr.first} 먼저)`);
 const t0 = Date.now();
 const LAYOUT = arg('layout', spec.layout || 'center');   // 10/12 기본 center · V-E 는 JSON 에 left 로 고정
@@ -110,7 +129,10 @@ const MARKS = arg('marks', spec.marks || 'edge');   // edge(기본 · 2026-09-29
 const FILL_BOTTOM = has('fill-bottom') || spec.fillBottom === true;   // 1270–1920 옅은 장식 (기본 끔)
 if (!['scene', 'edge', 'none'].includes(MARKS)) { console.error(`⛔ --marks 는 scene|edge|none (지금 ${MARKS})`); process.exit(1); }
 console.log(`표시 marks = ${MARKS} · fillBottom = ${FILL_BOTTOM} · 박자 timing = ${spec.timing || (LAYOUT === 'center' ? 'hold(기본)' : 'scale(기본)')}`);
-const { browser, page, errs } = await openPage({ W, H, FPS, zone, ground: 'dark', layout: LAYOUT, marks: MARKS, fillBottom: FILL_BOTTOM, timing: spec.timing || null });
+// 색 묶음(2026-10-13 · 시각 개편 시험): 장면 JSON `theme: { palette: {…} }` 를 palette.mjs 기본값 위에 얹는다 — 바탕 역할(dark/accent)이 전부 이 색에서 나온다. 대비 게이트는 그 색으로 다시 잰다.
+//   `theme.from` = 색 묶음 파일(`themes/*.json` 의 meta) — 브랜드 스팅(make-brand-sting --palette-from)과 같은 파일을 본다(색을 두 곳에 안 적는다).
+const THEME = spec.theme?.from ? (JSON.parse(readFileSync(resolve(JD, spec.theme.from), 'utf8')).meta || {}) : (spec.theme || {});
+const { browser, page, errs } = await openPage({ W, H, FPS, zone, ground: 'dark', layout: LAYOUT, marks: MARKS, fillBottom: FILL_BOTTOM, timing: spec.timing || null, theme: THEME });
 const layoutRows = [], zoneDecisions = [];
 const chk = makeChecker({ W, H, zone });
 const STILL_DIR = join(HERE, 'stills'); mkdirSync(STILL_DIR, { recursive: true });
@@ -193,7 +215,8 @@ let HOOKCLIP = null;
 if (spec.hook.motion) {
   const recipe = loadRecipe(resolve(JD, spec.recipes), spec.slug);
   HOOKCLIP = join(HERE, 'clips', `${spec.clipTag || spec.slug}-hook-motion.mp4`);
-  const hm = await renderHookMotion({ recipe, fps: FPS, n: hookN, out: HOOKCLIP });
+  // hook.motion: true = 0초부터 움직임 · "static" = 다 멈춘 카드(같은 색 묶음으로 다시 그린 정지 훅) · hook.big/emph = 큰 숫자·강조(훅 문구 안 글자만)
+  const hm = await renderHookMotion({ recipe, fps: FPS, n: hookN, out: HOOKCLIP, motion: spec.hook.motion !== 'static', themeMeta: THEME, opts: { big: spec.hook.big, emph: spec.hook.emph, actor: spec.hook.actor } });
   const ink = firstFrameInkPct(HOOKCLIP);
   console.log(`훅 모션: ${hookN}프레임 · 움직임 f0–f${hm.movingFrames - 1}(${HOOK_SETTLE}s) · 첫 프레임 잉크 ${ink.toFixed(2)}%`);
   if (!(ink >= 1.0)) { console.error('⛔ 훅 모션 첫 프레임 잉크가 1.0% 미만 — hook-check 기준으로 「훅 없음」과 구분이 안 된다'); process.exit(1); }
@@ -244,15 +267,32 @@ if (ctaMode === 'sting') {
 } else if (ctaMode === 'band') {
   const { y0, y1 } = spec.cta.band || {};
   if (!(y0 >= 0 && y1 > y0) || y0 % 2 || (y1 + 1) % 2) { console.error('⛔ cta.band 는 짝수 y0 · 홀수 y1 이어야 한다 (yuv420p 색차 정렬) — check-cta.mjs --measure 로 잰다'); process.exit(1); }
-  const bgHex = loadTheme({}).palette.bg.replace('#', '0x');
+  const bgHex = loadTheme(THEME).palette.bg.replace('#', '0x');
   fc.push(`color=c=${bgHex}:s=${W}x${H}:r=${FPS}:d=${(ctaN / FPS).toFixed(6)},format=yuv420p,setsar=1[cbg]`);
   fc.push(`[0:v]trim=start_frame=${spec.cta.from}:end_frame=${spec.cta.to + 1},setpts=PTS-STARTPTS,crop=${W}:${y1 - y0 + 1}:0:${y0}${holdF}[cband]`);
   fc.push(`[cbg][cband]overlay=0:${y0}:eof_action=pass,${norm4}[ct]`);
 } else fc.push(`[0:v]trim=start_frame=${spec.cta.from}:end_frame=${spec.cta.to + 1}${holdF},${norm4}[ct]`);
 fc.push(`[hk]${clips.map((_, k) => `[s${k}]`).join('')}[ct]concat=n=${clips.length + 2}:v=1:a=0[v]`);
+// 말 자막: 훅이 끝난 뒤부터(훅 카드가 그 말을 이미 글자로 보인다) 본 말 + CTA 말을 묶음으로 얹는다
+let vOut = '[v]', captionsInfo = null;
+if (spec.captions && V) {
+  const from = hookN / FPS;
+  const main = chunkWords(V.main.words, V.main.text, { offset: 0, from, to: totalS });
+  const cta = V.cta ? chunkWords(V.cta.words, V.cta.text, { offset: ctaVoiceS, from, to: totalS }) : [];
+  // 본 말 끝 묶음과 CTA 말 첫 묶음이 겹치면(0.06s 실측) 앞 묶음을 다음 시작에서 끊는다 — 두 자막이 한 화면에 같이 뜨지 않게
+  const all = [...main, ...cta].sort((a, b) => a.show0 - b.show0);
+  for (let k = 0; k < all.length - 1; k++) all[k].show1 = Math.min(all[k].show1, all[k + 1].show0);
+  const caps = await renderCaptionPngs(all.filter((c) => c.show1 - c.show0 > 0.05), join(HERE, 'clips', `${spec.clipTag || spec.slug}-captions`), { W, H });
+  const idx0 = inputs.filter((x) => x === '-i').length;
+  for (const c of caps) inputs.push('-i', c.png);
+  const ov = overlayFilters(caps, '[v]', idx0); fc.push(...ov.filters); vOut = ov.out;
+  captionsInfo = caps.map(({ text, show0, show1, x, y, w, h, lines }) => ({ text, show0: +show0.toFixed(3), show1: +show1.toFixed(3), x, y, w, h, lines }));
+  console.log(`말 자막 ${caps.length}묶음 (본 말 ${main.length} · CTA 말 ${cta.length}) · 최소 표시 ${Math.min(...caps.map((c) => c.show1 - c.show0)).toFixed(2)}s`);
+  for (const c of caps) console.log(`  ${c.show0.toFixed(2)}–${c.show1.toFixed(2)}s  ${c.lines}줄  「${c.text}」`);
+}
 const t1 = Date.now();
 const r = spawnSync(ffmpegPath, ['-y', '-hide_banner', '-loglevel', 'error', ...inputs, '-filter_complex', fc.join(';'),
-  '-map', '[v]', '-map', `${clips.length + (STING ? 2 : 1)}:a`, ...(audio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+  '-map', vOut, '-map', `${clips.length + (STING ? 2 : 1)}:a`, ...(audio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
     '-metadata', `comment=aiVoice=true; synthetic narration ${V.main.voice} ${V.main.rate} (edge-tts); motion graphics rendered by code`] : ['-c:a', 'aac', '-b:a', '128k']), '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-profile:v', 'high',
   '-pix_fmt', 'yuv420p', '-r', String(FPS), '-movflags', '+faststart', OUT], { stdio: 'pipe' });
 if (r.status !== 0) { console.error('⛔ 합성 실패:', r.stderr?.toString().slice(-1500)); process.exit(1); }

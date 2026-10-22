@@ -48,9 +48,20 @@ export const MOTION = {
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** 레시피 한 편의 훅 카드 HTML. CSS 는 make-termcast.mjs 의 :root · html,body · .hook 블록 값 그대로다. */
-export function hookHtml(r, themeMeta = {}) {
+export function hookHtml(r, themeMeta = {}, opts = {}) {
   if (!r || !r.hookText) throw new Error('hookText 가 없는 레시피다 — 훅 카드를 그릴 수 없다');
+  // 큰 숫자(big)·강조(emph) — 2026-10-13 시각 개편 시험. ⛔ 훅 문구(hookText) 안에 있는 글자만 쓴다(출처 = 레시피).
+  const flat = String(r.hookText).split('\\n').join(' ').split('\n').join(' ');
+  for (const k of ['big', 'emph']) if (opts[k] && !flat.includes(opts[k])) throw new Error(`훅 ${k} 「${opts[k]}」 가 hookText 에 없다 — 레시피 글자만 쓴다`);
+  const htHtml = (() => { const h = esc(r.hookText); const e = opts.emph ? esc(opts.emph) : null; return e ? h.replace(e, `<span class="em">${e}</span>`) : h; })();
   const { palette: pal, fonts } = loadTheme(themeMeta);
+  // 글자 캐릭터 표지(opts.actor · 2026-10-13 사용자 「기존 캐릭터로 내일꺼 다시 제작」) — ../actor.js(9/23 확정 · D/P · 눈 없음)를 크게.
+  //   배치: 칩 y 290 · 제목 y 390(2줄 · 96px) · 보조 y 660 · 캐릭터 760(바닥 1413) — 글자를 인스타 캡션 자리(y 1270 아래) 위로 올린다.
+//   ✏️ 2026-10-15 사용자 「배지를 내린다」(볼트 경유): 프로필 그리드가 세로형이면 9:16 표지는 가운데만 보인다(4:5 → y 285~1635 · 3:4 → 240~1680).
+//     🔬 10/14 표지 실측: 칩 y≈225~300 이 둘 다에 잘렸다 → 전부 +70. 캐릭터 바닥 1413 < 1635. 10/26 주 표지부터.
+  //   밝은 바탕에선 흰 신발이 묻혀서 신발만 dim(actor.shoe 기본). 캐릭터는 그림이라 글자 게이트 밖이다.
+  const actor = opts.actor ? { palette: 'amber', pose: 'point', shoe: pal.dim, ...opts.actor } : null;
+  const actorJs = actor ? readFileSync(join(HERE, '..', 'actor.js'), 'utf8') : '';
   const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
 * { margin:0; padding:0; box-sizing:border-box; }
 :root { --bg:${pal.bg}; --panel:${pal.panel}; --line:${pal.line}; --text:${pal.text}; --dim:${pal.dim};
@@ -69,12 +80,35 @@ body { font-family:${fonts.mono}; color:var(--text); }
 .hook .hglow { position:absolute; width:1100px; height:1100px; border-radius:50%; pointer-events:none;
   background:radial-gradient(circle, ${rgba(pal.accent, 0.16)} 0%, transparent 62%); top:-360px; right:-320px; }
 .hook .ht { transform-origin: 0% 50%; }
+.hook .hbig { font-size:400px; line-height:1; font-weight:900; letter-spacing:-14px; color:var(--accent); margin-bottom:28px; transform-origin: 0% 50%; }
+.hook .em { color:var(--accent); }
+${opts.big ? '.hook .ht { font-size:88px; letter-spacing:-2px; }' : ''}
+${actor ? `.hook.wa { display:block; }
+.hook.wa .hb { position:absolute; left:88px; top:290px; margin:0; }
+.hook.wa .ht { position:absolute; left:88px; top:390px; width:920px; font-size:96px; letter-spacing:-2px; }
+.hook.wa .hs { position:absolute; left:88px; top:660px; margin:0; font-size:46px; }
+.hook.wa #actor { position:absolute; left:260px; top:760px; width:560px; height:653px; }` : ''}
 </style></head><body>
-<div class="hook" id="hook"><div class="hglow" id="hglow"></div>
+<div class="hook${actor ? ' wa' : ''}" id="hook"><div class="hglow" id="hglow"></div>
   ${r.hookBadge ? `<div class="hb" id="hb">${esc(r.hookBadge)}</div>` : ''}
-  <div class="ht" id="ht">${esc(r.hookText).replace(/\\n|\n/g, '<br>')}</div>
+  ${opts.big ? `<div class="hbig" id="hbig">${esc(opts.big)}</div>` : ''}
+  <div class="ht" id="ht">${htHtml.replace(/\\n|\n/g, '<br>')}</div>
   ${r.hookSub ? `<div class="hs" id="hs">${esc(r.hookSub).replace(/\\n|\n/g, '<br>')}</div>` : ''}
+  ${actor ? '<div id="actor"></div>' : ''}
 </div>
+${actor ? `<script>${actorJs}</script><script>
+ACTOR.STYLE.shoe = ${JSON.stringify(actor.shoe)};
+const AOPT = ${JSON.stringify({ palette: actor.palette, pose: actor.pose, pointDeg: actor.pointDeg })}, AMOVE = ${actor.animate ? 'true' : 'false'};
+const TEXT_STATIC = ${opts._textStatic ? 'true' : 'false'};
+// 움직임(actor.animate · 2026-10-13 사용자 「캐릭터 판이면 이놈이 움직임이 있어야」 · 참고 릴스의 문법만): 0–0.4s 아래에서 튀어 오름 → 0.45–0.9s 팔을 올려 제목 쪽을 가리킴 → 2초 주기 까딱임(actor.js)
+const outBack = (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const drawActor = (t) => { const el = document.getElementById('actor'); const at = AMOVE ? t : 0;
+  const p = AMOVE ? outBack(Math.max(0, Math.min(1, t / 0.4))) : 1;
+  el.style.transform = p >= 1 ? '' : 'translateY(' + ((1 - p) * 420).toFixed(1) + 'px)';
+  el.innerHTML = ACTOR.draw(at, AOPT); };
+// ⚠️ 이 스크립트는 본 스크립트(window.frame 정의)보다 앞에 놓인다 — 다 읽힌 뒤(DOMContentLoaded)에 덮어쓴다(10-13 첫 시험: 「f0 is not a function」로 캐릭터가 안 그려졌다).
+window.addEventListener('DOMContentLoaded', () => { const f0 = window.frame; window.frame = (t) => { f0(TEXT_STATIC ? 99 : t); drawActor(t); }; window.frame(0); });
+</script>` : ''}
 <script>
 const M = ${JSON.stringify(MOTION)};
 const clamp = (x) => Math.max(0, Math.min(1, x));
@@ -89,17 +123,28 @@ window.frame = (t) => {
   const g = prog(t, 'glow', outCubic), a = prog(t, 'ht', outExpo), b = prog(t, 'hb', outExpo), c = prog(t, 'hs', outCubic);
   set('hglow', g >= 1 ? '' : 'scale(' + lerp(0.72, 1, g) + ')', g >= 1 ? '' : String(lerp(0.35, 1, g)));
   set('ht', a >= 1 ? '' : 'translateY(' + lerp(96, 0, a) + 'px) scale(' + lerp(1.07, 1, a) + ')', '');
+  set('hbig', a >= 1 ? '' : 'scale(' + lerp(0.6, 1, a) + ')', a >= 1 ? '' : String(a));
   set('hb', b >= 1 ? '' : 'translateX(' + lerp(-64, 0, b) + 'px)', b >= 1 ? '' : String(b));
   set('hs', c >= 1 ? '' : 'translateY(' + lerp(34, 0, c) + 'px)', c >= 1 ? '' : String(c));
 };
+// 2026-10-19 ㉘ 첫 렌더: 캐릭터 표지(.wa)는 제목·보조·캐릭터 자리가 고정이라 제목이 세 줄로 접히면 보조 문구와 겹쳤다
+//   (「11만 토큰이 들어갔습니다」 한 줄이 920px 를 넘음). → 제목 아래 끝이 보조 문구 위 끝 − 24px 를 넘는 동안만 제목 글자를 2px 씩 줄인다(하한 64px).
+//   이미 안 겹치는 표지(10/14 · ㉔)는 한 번도 안 줄어서 화면이 그대로다.
+//   ✏️ 첫 판은 「scrollHeight > 줄 높이 × 2」로 쟀는데 두 줄 제목(㉔)도 참이 돼 하한까지 줄였다(md5 회귀로 잡음) — 겹침 자체를 재는 쪽으로 바꿨다.
+const fitTitle = () => { const h = document.getElementById('hook'), el = document.getElementById('ht'), hs = document.getElementById('hs');
+  if (!h || !h.classList.contains('wa') || !el || !hs) return;
+  let fs = parseFloat(getComputedStyle(el).fontSize);
+  while (el.getBoundingClientRect().bottom > hs.getBoundingClientRect().top - 24 && fs > 64) { fs -= 2; el.style.fontSize = fs + 'px'; } };
+fitTitle();
 window.frame(0);
 </script></body></html>`;
   return { html, fonts };
 }
 
 /** 훅 구간 n 프레임을 mp4 로. motion=false 면 다 멈춘 화면(정지 카드)만 n 장. */
-export async function renderHookMotion({ recipe, fps, n, out, motion = true, themeMeta = {} }) {
-  const { html, fonts } = hookHtml(recipe, themeMeta);
+export async function renderHookMotion({ recipe, fps, n, out, motion = true, themeMeta = {}, opts = {} }) {
+  const actorMoves = !!(opts.actor && opts.actor.animate);   // 글자는 멈추고 캐릭터만 움직이는 판(정지 훅 + 움직이는 캐릭터)
+  const { html, fonts } = hookHtml(recipe, themeMeta, { ...opts, _textStatic: !motion });
   mkdirSync(dirname(out), { recursive: true });
   const browser = await chromium.launch();
   try {
@@ -111,7 +156,7 @@ export async function renderHookMotion({ recipe, fps, n, out, motion = true, the
       { stdio: ['pipe', 'inherit', 'pipe'] });
     let err = ''; ff.stderr.on('data', (d) => { err += d; });
     for (let f = 0; f < n; f++) {
-      await page.evaluate((tt) => window.frame(tt), motion ? f / fps : 99);
+      await page.evaluate((tt) => window.frame(tt), motion || actorMoves ? f / fps : 99);
       const buf = await page.screenshot({ type: 'png' });
       if (!ff.stdin.write(buf)) await once(ff.stdin, 'drain');
     }

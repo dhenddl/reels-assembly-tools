@@ -35,12 +35,17 @@ export const FIELDS = {
   spotlight: (c) => [...c.rows, c.label],
   innerThought: (c) => [c.text],
   speedLines: (c) => [c.text, ...(c.sub ? [c.sub] : [])],
-  beforeAfter: (c) => [c.before.label, String(c.before.value), c.after.label, String(c.after.value)],
+  // 셈 판(count · 2026-10-19): 화면은 fmtNum(116,281)으로 그리니 선언 글자도 같은 형식 — 원값(116281)이면 읽을 시간 게이트가 0s 로 막는다(㉘ 첫 렌더)
+  beforeAfter: (c) => { const v = (x) => (c.count ? fmtCount(x, c.decimals) : String(x)); return [c.before.label, v(c.before.value), c.after.label, v(c.after.value)]; },
+  // 카운트업 (2026-10-14 · HyperFrames count-up 박자) — 처음·끝 값은 천 단위 쉼표 꼴로 선언한다(화면에 그 꼴로 그린다). 세는 중간값은 finalChecks 가 허용
+  countUp: (c) => [c.label, ...(c.caption ? [c.caption] : []), ...(c.notes || []), ...(c.prefix ? [c.prefix] : []), ...(c.unit ? [c.unit] : []), fmtCount(c.from, c.decimals), fmtCount(c.to, c.decimals)],
   progressBar: (c) => [...c.chapters],
   faqFlip: (c) => c.cards.flatMap((x) => [x.q, x.a]),
   // 영상 칸 (2026-10-13) — 라벨만 화면 글자다. 칸 안 영상은 c.src 가 출처(render-full 이 ffmpeg 로 얹는다)
   clipFrame: (c) => [...(c.labels || [])],
   // 막대 N개 (2026-10-13) — 막대 높이는 valuesFrom 데이터(render-full 이 채우고 표시 값과 대조한다) · 글자는 제목·표시·축
+  // 끝 카드 (2026-10-13) — dm: 키워드 · DM 말풍선 · 파일 이름 / question: 우리 질문
+  endCard: (c) => c.mode === 'dm' ? [...(c.keyword ? [c.keyword] : []), ...(c.follow ? [c.follow] : []), c.dm, ...(c.file ? [c.file] : []), ...(c.fileSub ? [c.fileSub] : [])] : [c.q],
   bars: (c) => [...(c.title ? [c.title] : []), ...(c.marks || []).flatMap((m) => [m.label, ...(m.value != null ? [String(m.value)] : [])]), ...(c.axis || [])],
 };
 
@@ -87,6 +92,7 @@ export function checkShapes(items, { scriptLines, recipe }) {
   if (bad.length) { for (const b of bad) console.error('⛔ ' + b); process.exit(1); }
 }
 // items: [{ key, label, c, prefer }]  → provenance 배열 (없으면 throw)
+export const fmtCount = (v, dec = 0) => { const n = Number(v); return Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0 }) : String(v); };
 export function provenanceOf(items, sourceOf) {
   const rows = []; const miss = [];
   for (const it of items) {
@@ -158,8 +164,10 @@ export function makeChecker({ W, H, zone }) {
 }
 
 // ── 페이지 · 클립 ────────────────────────────────────────────────────────────
-export async function openPage({ W, H, FPS, zone, ground, layout = 'center', marks = 'edge', fillBottom = false, timing = null }) {
-  const { palette, fonts } = loadTheme({});
+export async function openPage({ W, H, FPS, zone, ground, layout = 'center', marks = 'edge', fillBottom = false, timing = null, theme = {} }) {
+  const { palette, fonts } = loadTheme(theme);   // theme = 장면 JSON `theme`({ palette }) — 밝은 판 시험(2026-10-13). 비우면 기본(어두운) 그대로
+  // theme.roles = palette 밖 역할 색(2026-10-14 · 예: accentOnPanel). palette.mjs 는 모르는 키를 거부하고 1호·2호 내보내기 목록이라 안 건드렸다 — 여기서 얹는다. 16진 색만.
+  for (const [k, v] of Object.entries(theme?.roles || {})) { if (!/^#[0-9a-f]{6}$/i.test(String(v))) throw new Error(`theme.roles.${k} 가 16진 색이 아니다: ${JSON.stringify(v)}`); palette[k] = v; }
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const errs = []; page.on('pageerror', (e) => { errs.push(e.message); console.error('PAGE ERROR:', e.message); });
@@ -204,6 +212,8 @@ export function finalChecks({ provenance, items, chk, errs }) {
     if (ds.includes(str) || ds.some((d) => d.includes(str))) continue;
     const it = items.find((x) => String(x.key) === key);
     if (it && it.c.type === 'contrastCounter' && /^\d+$/.test(str) && +str <= Math.max(...it.c.rows.map((r) => r.value))) continue;
+    // 카운트업 · 세는 전후(2026-10-14): 처음~끝 사이 숫자(천 단위 쉼표 포함)는 카운터 중간값
+    if (it && /^[\d,.]+$/.test(str)) { const v = Number(str.replace(/,/g, '')); const [a, b] = it.c.type === 'countUp' ? [Number(it.c.from), Number(it.c.to)] : (it.c.type === 'beforeAfter' && it.c.count) ? [Number(it.c.before.value), Number(it.c.after.value)] : [NaN, NaN]; if (Number.isFinite(a) && Number.isFinite(b) && v >= Math.min(a, b) - 1e-9 && v <= Math.max(a, b) + 1e-9) continue; }
     stray.push(`${it ? it.label : key} 「${str}」`);
   }
   if (stray.length) { console.error('⛔ 선언 안 된 글자가 그려졌다:', stray.join(' · ')); process.exit(1); }
